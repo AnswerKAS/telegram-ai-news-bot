@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS items (
     source_name TEXT NOT NULL,
     category TEXT NOT NULL,
     title TEXT NOT NULL,
+    title_ru TEXT NOT NULL DEFAULT '',
     url TEXT NOT NULL,
     raw_content TEXT NOT NULL DEFAULT '',
     summary_ru TEXT NOT NULL DEFAULT '',
@@ -66,6 +67,11 @@ class Storage:
         self._conn = await aiosqlite.connect(str(self.db_path))
         self._conn.row_factory = aiosqlite.Row
         await self._conn.executescript(SCHEMA_SQL)
+        # Lightweight migration for existing databases created before title_ru existed
+        async with self._conn.execute("PRAGMA table_info(items)") as cur:
+            cols = {str(r["name"]) for r in await cur.fetchall()}
+        if "title_ru" not in cols:
+            await self._conn.execute("ALTER TABLE items ADD COLUMN title_ru TEXT NOT NULL DEFAULT ''")
         await self._conn.commit()
 
     async def close(self) -> None:
@@ -111,8 +117,8 @@ class Storage:
         cur = await self.conn.execute(
             """
             INSERT OR IGNORE INTO items
-                (item_id, source_id, source_name, category, title, url, raw_content, summary_ru, published_at, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (item_id, source_id, source_name, category, title, title_ru, url, raw_content, summary_ru, published_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 item.item_id,
@@ -120,6 +126,7 @@ class Storage:
                 item.source_name,
                 item.category,
                 item.title,
+                item.title_ru,
                 item.url,
                 item.raw_content,
                 item.summary_ru,
@@ -130,11 +137,17 @@ class Storage:
         await self.conn.commit()
         return cur.rowcount > 0
 
-    async def update_summary(self, item_id: str, summary_ru: str) -> None:
-        await self.conn.execute(
-            "UPDATE items SET summary_ru = ? WHERE item_id = ?",
-            (summary_ru, item_id),
-        )
+    async def update_summary(self, item_id: str, summary_ru: str, title_ru: str = "") -> None:
+        if title_ru:
+            await self.conn.execute(
+                "UPDATE items SET title_ru = ?, summary_ru = ? WHERE item_id = ?",
+                (title_ru, summary_ru, item_id),
+            )
+        else:
+            await self.conn.execute(
+                "UPDATE items SET summary_ru = ? WHERE item_id = ?",
+                (summary_ru, item_id),
+            )
         await self.conn.commit()
 
     async def get_recent_items(
@@ -178,6 +191,7 @@ class Storage:
             source_name=str(row["source_name"]),
             category=str(row["category"]),
             title=str(row["title"]),
+            title_ru=str(row["title_ru"]) if "title_ru" in row.keys() else "",
             url=str(row["url"]),
             raw_content=str(row["raw_content"]),
             summary_ru=str(row["summary_ru"]),

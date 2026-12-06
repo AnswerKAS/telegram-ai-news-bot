@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import logging
 
 from aiogram import Bot
@@ -13,7 +14,7 @@ from bot.config import Settings
 from bot.formatter import format_news_alert
 from bot.models import CategoryMeta, NewsItem, SourceConfig
 from bot.storage import Storage
-from bot.summarizer import Summarizer
+from bot.summarizer import Summarizer, has_cyrillic
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +70,13 @@ class NewsPollingService:
                     items_fetched=len(res.items),
                     error=res.error,
                 )
-                for item in res.items:
+                for idx, item in enumerate(res.items):
                     if item.item_id in seen_in_batch:
                         continue
                     seen_in_batch.add(item.item_id)
+                    if is_seed and not item.date_known:
+                        # Avoid undated historical feed items crowding out recent dated news
+                        item.published_at = datetime.now(timezone.utc) - timedelta(days=30, minutes=idx)
                     inserted = await self.storage.save_item(item)
                     if inserted:
                         new_items.append(item)
@@ -102,10 +106,15 @@ class NewsPollingService:
                 if not targets:
                     continue
 
-                summary = await self.summarizer.summarize(item)
-                if summary:
-                    item.summary_ru = summary
-                    await self.storage.update_summary(item.item_id, summary)
+                res_sum = await self.summarizer.summarize(item)
+                if res_sum.title_ru:
+                    item.title_ru = res_sum.title_ru
+                if res_sum.summary_ru:
+                    item.summary_ru = res_sum.summary_ru
+                if res_sum.ok:
+                    await self.storage.update_summary(
+                        item.item_id, res_sum.summary_ru, res_sum.title_ru
+                    )
 
                 message_html = format_news_alert(item, self.categories, self.settings.timezone)
 
@@ -130,17 +139,28 @@ class NewsPollingService:
                 seeded=False,
             )
 
-    async def ensure_summaries(self, items: list[NewsItem], max_to_generate: int = 5) -> list[NewsItem]:
-        """Lazily generate Russian summaries for recent seeded items on demand."""
-        generated = 0
-        for item in items:
-            if item.summary_ru or generated >= max_to_generate:
-                continue
-            summary = await self.summarizer.summarize(item)
-            if summary:
-                item.summary_ru = summary
-                await self.storage.update_summary(item.item_id, summary)
-                generated += 1
+    async def ensure_summaries(self, items: list[NewsItem], max_to_generate: int = 8) -> list[NewsItem]:
+        """Concurrently generate Russian titles + summaries for unsummarized items on demand."""
+        pending = [
+            it for it in items
+            if not (it.summary_ru and has_cyrillic(it.summary_ru))
+        ][:max_to_generate]
+        if not pending:
+            return items
+
+        sem = asyncio.Semaphore(4)
+
+        async def _translate_one(it: NewsItem) -> None:
+            async with sem:
+                res = await self.summarizer.summarize(it)
+                if res.title_ru:
+                    it.title_ru = res.title_ru
+                if res.summary_ru:
+                    it.summary_ru = res.summary_ru
+                if res.ok:
+                    await self.storage.update_summary(it.item_id, res.summary_ru, res.title_ru)
+
+        await asyncio.gather(*(_translate_one(it) for it in pending))
         return items
 
     async def _safe_send(self, chat_id: int, text: str) -> bool:

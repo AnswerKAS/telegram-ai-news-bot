@@ -20,6 +20,7 @@ from bot.formatter import format_digest, format_latest_list, format_sources_stat
 from bot.models import CategoryMeta, ChatSubscription
 from bot.scheduler import NewsPollingService
 from bot.storage import Storage
+from bot.summarizer import has_cyrillic
 
 logger = logging.getLogger(__name__)
 
@@ -187,9 +188,11 @@ def build_router(
             header = f"{meta.emoji} {meta.title} — последние новости" if meta else cat_key
             items = await storage.get_recent_items(category=cat_key, limit=6)
 
-        if items and polling.summarizer.enabled and any(not it.summary_ru for it in items[:4]):
-            wait_msg = await message.answer("⏳ Готовлю краткую выжимку на русском...")
-            await polling.ensure_summaries(items[:4], max_to_generate=4)
+        if items and polling.summarizer.enabled and any(
+            not (it.summary_ru and has_cyrillic(it.summary_ru)) for it in items
+        ):
+            wait_msg = await message.answer("⏳ Перевожу и готовлю краткую выжимку на русском...")
+            await polling.ensure_summaries(items, max_to_generate=len(items))
             try:
                 await wait_msg.delete()
             except Exception:
@@ -239,10 +242,23 @@ def build_router(
                 pass
 
         grouped: dict[str, list] = {}
+        flat_items = []
         for cat_key in categories:
-            grouped[cat_key] = await storage.get_recent_items(
-                category=cat_key, limit=6, since_hours=hours
+            cat_items = await storage.get_recent_items(
+                category=cat_key, limit=5, since_hours=hours
             )
+            grouped[cat_key] = cat_items
+            flat_items.extend(cat_items)
+
+        if flat_items and polling.summarizer.enabled and any(
+            not (it.summary_ru and has_cyrillic(it.summary_ru)) for it in flat_items
+        ):
+            wait_msg = await message.answer("⏳ Перевожу дайджест на русский...")
+            await polling.ensure_summaries(flat_items, max_to_generate=len(flat_items))
+            try:
+                await wait_msg.delete()
+            except Exception:
+                pass
 
         chunks = format_digest(grouped, categories, settings.timezone, hours=hours)
         await send_chunks(message, chunks)

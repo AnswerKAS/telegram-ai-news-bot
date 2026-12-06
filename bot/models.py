@@ -80,8 +80,10 @@ class NewsItem:
     url: str
     raw_content: str = ""
     published_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    title_ru: str = ""
     summary_ru: str = ""
     item_id: str = ""
+    date_known: bool = True
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split())

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import logging
 import re
 
@@ -11,21 +12,59 @@ from bot.models import NewsItem
 
 logger = logging.getLogger(__name__)
 
+CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
+TITLE_LINE_RE = re.compile(r"^(?:TITLE_RU|ЗАГОЛОВОК)\s*:\s*(.+)$", re.IGNORECASE)
+
 SYSTEM_PROMPT = """Ты — технический редактор AI-новостей для разработчика, который активно использует frontier-модели (Claude, GPT, Gemini), агентские харнесы (OpenCode, Hermes Agent, Claude Code, Codex, Cline) и сильные open-source модели (GLM, DeepSeek, Qwen, Kimi, MiniMax).
 
-Напиши короткую, плотную выжимку новости на русском языке.
+Переведи заголовок на русский и напиши короткую, плотную выжимку новости на русском языке.
 Строгие правила формата:
-- Отвечай только на русском (англоязычные названия моделей, метрик, харнесов и терминов оставляй в оригинале).
-- Без заголовков Markdown (#), без HTML-тегов, без вводных фраз вроде «В этой статье говорится».
-- 2–4 коротких буллита (каждый с «• ») с конкретикой: что вышло, ключевые фичи/метрики/контекст/лицензия/цена.
-- В конце 1 короткая строка «⚡ Зачем это знать: ...» (для open-source моделей и харнесов отдельно отметь, насколько это полезно для повседневных кодинг/агентских задач в харнесах).
-- Весь ответ — строго до 750 символов."""
+- Отвечай ТОЛЬКО на русском языке (названия моделей, метрик, харнесов и IT-термины вроде MCP, SDK, MoE, CLI оставляй в оригинале).
+- Первая строка строго: TITLE_RU: <естественный перевод заголовка на русский>
+- Далее пустая строка и 2–3 коротких буллита (каждый с «• ») с конкретикой: что вышло, ключевые фичи/метрики/контекст/лицензия/цена.
+- Последняя строка: «⚡ Зачем это знать: ...» (1 короткое предложение; для open-source моделей и харнесов отметь пользу для повседневных кодинг/агентских задач).
+- Без заголовков Markdown (#), без HTML-тегов, без **жирного** Markdown, без вводных фраз вроде «В этой статье говорится».
+- Вся выжимка (без строки TITLE_RU) — строго до 650 символов."""
 
 CATEGORY_HINTS = {
     "frontier": "Категория: Frontier Labs (Anthropic / OpenAI / Google Gemini).",
     "harnesses": "Категория: Харнесы и агентские инструменты для разработки (OpenCode, Hermes, Claude Code и др.).",
     "opensource": "Категория: Open-Source модели (DeepSeek, GLM, Qwen, Kimi, MiniMax и др.) для рабочих и агентских задач.",
 }
+
+
+@dataclass(slots=True)
+class SummaryResult:
+    title_ru: str
+    summary_ru: str
+    ok: bool  # True only when LLM succeeded and produced real Russian text
+
+
+def has_cyrillic(text: str) -> bool:
+    return len(CYRILLIC_RE.findall(text)) >= 12
+
+
+def parse_llm_output(raw_text: str) -> tuple[str, str]:
+    """Extract TITLE_RU line and clean summary body."""
+    cleaned = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL).strip()
+    lines = [line.rstrip() for line in cleaned.splitlines()]
+
+    title_ru = ""
+    body_lines: list[str] = []
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if idx < 3 and not title_ru:
+            m = TITLE_LINE_RE.match(stripped)
+            if m:
+                title_ru = m.group(1).strip().strip('"«»*')
+                continue
+        if stripped.startswith(("- ", "* ")):
+            stripped = "• " + stripped[2:].strip()
+        body_lines.append(stripped)
+
+    summary_ru = "\n".join(body_lines).strip()
+    summary_ru = re.sub(r"\n{3,}", "\n\n", summary_ru)
+    return title_ru[:220], summary_ru[:900]
 
 
 class Summarizer:
@@ -40,10 +79,14 @@ class Summarizer:
     def enabled(self) -> bool:
         return self.provider not in {"", "none", "off", "disabled"} and bool(self.api_key)
 
-    async def summarize(self, item: NewsItem) -> str:
-        """Generate a concise Russian summary. Falls back cleanly to raw snippet if LLM unavailable."""
-        if item.summary_ru:
-            return item.summary_ru
+    async def summarize(self, item: NewsItem) -> SummaryResult:
+        """Generate Russian title + summary. Never marks English fallback as ok=True."""
+        if item.summary_ru and has_cyrillic(item.summary_ru):
+            return SummaryResult(
+                title_ru=item.title_ru,
+                summary_ru=item.summary_ru,
+                ok=True,
+            )
 
         context_text = item.raw_content.strip()
         if self.enabled and self.settings.fetch_article_content and len(context_text) < 700:
@@ -53,32 +96,45 @@ class Summarizer:
                     context_text = f"{context_text}\n\n{fetched}".strip() if context_text else fetched
 
         if not self.enabled:
-            return self._fallback_summary(context_text)
+            return SummaryResult(
+                title_ru="",
+                summary_ru=self._fallback_summary(context_text),
+                ok=False,
+            )
 
         user_prompt = (
             f"{CATEGORY_HINTS.get(item.category, '')}\n"
             f"Источник: {item.source_name}\n"
             f"Заголовок: {item.title}\n"
             f"Ссылка: {item.url}\n\n"
-            f"Материал:\n{(context_text or item.title)[:5500]}"
+            f"Материал:\n{(context_text or item.title)[:5000]}"
         )
 
         try:
             async with httpx.AsyncClient(timeout=45.0) as client:
                 if self.provider == "gemini":
-                    result = await self._call_gemini(client, user_prompt)
+                    raw_out = await self._call_gemini(client, user_prompt)
                 elif self.provider == "anthropic":
-                    result = await self._call_anthropic(client, user_prompt)
+                    raw_out = await self._call_anthropic(client, user_prompt)
                 elif self.provider in {"openai", "openrouter"}:
-                    result = await self._call_openai_compat(client, user_prompt)
+                    raw_out = await self._call_openai_compat(client, user_prompt)
                 else:
                     logger.warning("Unknown LLM_PROVIDER=%s; using fallback.", self.provider)
-                    return self._fallback_summary(context_text)
-            cleaned = re.sub(r"<think>.*?</think>", "", result, flags=re.DOTALL).strip()
-            return cleaned[:1000] if cleaned else self._fallback_summary(context_text)
+                    return SummaryResult("", self._fallback_summary(context_text), ok=False)
+
+            title_ru, summary_ru = parse_llm_output(raw_out)
+            if summary_ru and has_cyrillic(summary_ru):
+                return SummaryResult(title_ru=title_ru, summary_ru=summary_ru, ok=True)
+
+            logger.warning(
+                "LLM returned empty/non-Russian output for %s (len=%d); skipping DB cache.",
+                item.url,
+                len(raw_out),
+            )
+            return SummaryResult("", self._fallback_summary(context_text), ok=False)
         except Exception as exc:
             logger.warning("LLM summarization failed for %s (%s): %s", item.url, self.provider, exc)
-            return self._fallback_summary(context_text)
+            return SummaryResult("", self._fallback_summary(context_text), ok=False)
 
     async def _call_gemini(self, client: httpx.AsyncClient, user_prompt: str) -> str:
         model = self.model or "gemini-2.5-flash"
@@ -91,7 +147,7 @@ class Summarizer:
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.2,
-                "maxOutputTokens": 450,
+                "maxOutputTokens": 650,
             },
         }
         resp = await client.post(url, json=payload)
@@ -112,26 +168,37 @@ class Summarizer:
             base = "https://api.openai.com/v1"
 
         model = self.model or (
-            "z-ai/glm-5.3-flash" if self.provider == "openrouter" else "gpt-4o-mini"
+            "qwen/qwen3.7-flash" if self.provider == "openrouter" else "gpt-4o-mini"
         )
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
         if self.provider == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/ai-news-bot"
+            headers["HTTP-Referer"] = "https://github.com/AnswerKAS/telegram-ai-news-bot"
             headers["X-Title"] = "AI News Telegram Bot"
 
-        payload = {
+        payload: dict[str, object] = {
             "model": model,
             "temperature": 0.2,
-            "max_tokens": 1000,
+            "max_tokens": 700,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},
             ],
         }
+        # Disable hidden reasoning on OpenRouter so models don't burn max_tokens on thinking
+        if self.provider == "openrouter":
+            payload["reasoning"] = {"enabled": False}
+
         resp = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
+
+        # Fallback retry if a reasoning-only model rejects reasoning.enabled=False
+        if resp.status_code == 400 and self.provider == "openrouter" and "reasoning" in resp.text.lower():
+            payload.pop("reasoning", None)
+            payload["max_tokens"] = 2200
+            resp = await client.post(f"{base}/chat/completions", headers=headers, json=payload)
+
         resp.raise_for_status()
         data = resp.json()
         choices = data.get("choices") or []
@@ -148,7 +215,7 @@ class Summarizer:
         }
         payload = {
             "model": model,
-            "max_tokens": 450,
+            "max_tokens": 650,
             "temperature": 0.2,
             "system": SYSTEM_PROMPT,
             "messages": [{"role": "user", "content": user_prompt}],

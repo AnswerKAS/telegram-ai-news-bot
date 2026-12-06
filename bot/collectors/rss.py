@@ -52,6 +52,7 @@ async def collect_rss(client: httpx.AsyncClient, source: SourceConfig) -> list[N
                 url=link,
                 raw_content=raw_text,
                 published_at=parse_datetime(published),
+                date_known=published is not None,
             )
         )
         if len(items) >= source.max_items:

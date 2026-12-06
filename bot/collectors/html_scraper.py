@@ -55,22 +55,26 @@ def _parse_anthropic_news(html: str, source: SourceConfig) -> list[NewsItem]:
         # Strip date/category prefix if heading wasn't isolated
         date_match = DATE_TEXT_RE.search(raw_text)
         published_at = datetime.now(timezone.utc)
+        date_known = False
         if date_match:
             try:
                 published_at = datetime.strptime(
                     re.sub(r"\s+", " ", date_match.group(0)), "%b %d, %Y"
                 ).replace(tzinfo=timezone.utc)
+                date_known = True
             except ValueError:
                 try:
                     published_at = datetime.strptime(
                         re.sub(r"\s+", " ", date_match.group(0)), "%B %d, %Y"
                     ).replace(tzinfo=timezone.utc)
+                    date_known = True
                 except ValueError:
                     pass
 
         time_tag = anchor.find("time")
         if time_tag and time_tag.get("datetime"):
             published_at = parse_datetime(str(time_tag["datetime"]))
+            date_known = True
 
         if not matches_keywords(f"{title}\n{raw_text}", source.include_keywords, source.exclude_keywords):
             continue
@@ -85,6 +89,7 @@ def _parse_anthropic_news(html: str, source: SourceConfig) -> list[NewsItem]:
                 url=full_url,
                 raw_content=raw_text[:2000],
                 published_at=published_at,
+                date_known=date_known,
             )
         )
         if len(items) >= source.max_items:

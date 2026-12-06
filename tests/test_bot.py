@@ -146,10 +146,11 @@ async def test_storage_lifecycle(tmp_path: Path):
         assert await storage.save_item(item) is True
         assert await storage.save_item(item) is False  # deduplicated
 
-        await storage.update_summary(item.item_id, "• Новые агенты")
+        await storage.update_summary(item.item_id, "• Новые агенты", "Релиз OpenCode v1.5.0")
         recent = await storage.get_recent_items(category="harnesses", limit=5)
         assert len(recent) == 1
         assert recent[0].summary_ru == "• Новые агенты"
+        assert recent[0].title_ru == "Релиз OpenCode v1.5.0"
 
         sub = await storage.upsert_subscription(12345, "private", "Alex", ["frontier", "harnesses"])
         assert sub.enabled is True
@@ -185,7 +186,8 @@ async def test_summarizer_fallback_without_key():
         raw_content="New open weights reasoning and coding model.",
     )
     out = await summarizer.summarize(item)
-    assert "New open weights" in out
+    assert out.ok is False
+    assert "New open weights" in out.summary_ru
 
 
 @pytest.mark.asyncio
@@ -194,6 +196,7 @@ async def test_summarizer_openrouter_request(monkeypatch):
 
     class DummyResponse:
         status_code = 200
+        text = ""
 
         def raise_for_status(self):
             return None
@@ -203,7 +206,12 @@ async def test_summarizer_openrouter_request(monkeypatch):
                 "choices": [
                     {
                         "message": {
-                            "content": "<think>internal reasoning</think>\n• Вышел GLM-5.\n⚡ Зачем это знать: отлично работает в OpenCode."
+                            "content": (
+                                "<think>internal reasoning</think>\n"
+                                "TITLE_RU: Релиз открытой модели GLM-5 от Z.ai\n\n"
+                                "- Вышел GLM-5 с поддержкой агентского кодинга.\n"
+                                "⚡ Зачем это знать: отлично работает в OpenCode и Hermes."
+                            )
                         }
                     }
                 ]
@@ -223,7 +231,7 @@ async def test_summarizer_openrouter_request(monkeypatch):
         TELEGRAM_BOT_TOKEN="123:test",
         LLM_PROVIDER="openrouter",
         LLM_API_KEY="sk-or-test-key",
-        LLM_MODEL="z-ai/glm-5.3-flash",
+        LLM_MODEL="qwen/qwen3.7-flash",
         FETCH_ARTICLE_CONTENT=False,
     )
     summarizer = Summarizer(settings)
@@ -231,14 +239,78 @@ async def test_summarizer_openrouter_request(monkeypatch):
         source_id="glm_zai_hf",
         source_name="GLM / Z.ai (Hugging Face)",
         category="opensource",
-        title="Релиз модели zai-org/GLM-5",
+        title="Release of zai-org/GLM-5",
         url="https://huggingface.co/zai-org/GLM-5",
         raw_content="Model ID: zai-org/GLM-5",
     )
     out = await summarizer.summarize(item)
     assert captured["url"] == "https://openrouter.ai/api/v1/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer sk-or-test-key"
-    assert captured["json"]["model"] == "z-ai/glm-5.3-flash"
-    assert "<think>" not in out
-    assert "GLM-5" in out
+    assert captured["json"]["model"] == "qwen/qwen3.7-flash"
+    assert captured["json"]["reasoning"] == {"enabled": False}
+    assert out.ok is True
+    assert out.title_ru == "Релиз открытой модели GLM-5 от Z.ai"
+    assert "<think>" not in out.summary_ru
+    assert "• Вышел GLM-5" in out.summary_ru
+
+
+@pytest.mark.asyncio
+async def test_summarizer_openrouter_mandatory_reasoning_retry(monkeypatch):
+    calls = []
+
+    class Error400:
+        status_code = 400
+        text = '{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}'
+
+        def raise_for_status(self):
+            raise RuntimeError("should have retried")
+
+    class Ok200:
+        status_code = 200
+        text = ""
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "TITLE_RU: Тестовый заголовок на русском\n\n• Ключевой факт на русском языке."
+                        }
+                    }
+                ]
+            }
+
+    async def fake_post(self, url, headers=None, json=None):
+        calls.append(dict(json))
+        return Error400() if len(calls) == 1 else Ok200()
+
+    import httpx
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    settings = Settings(
+        TELEGRAM_BOT_TOKEN="123:test",
+        LLM_PROVIDER="openrouter",
+        LLM_API_KEY="sk-or-test-key",
+        LLM_MODEL="z-ai/glm-5.3-flash",
+        FETCH_ARTICLE_CONTENT=False,
+    )
+    summarizer = Summarizer(settings)
+    item = NewsItem(
+        source_id="test",
+        source_name="Test",
+        category="frontier",
+        title="Test",
+        url="https://example.com/test",
+        raw_content="Some news",
+    )
+    out = await summarizer.summarize(item)
+    assert len(calls) == 2
+    assert "reasoning" in calls[0]
+    assert "reasoning" not in calls[1]
+    assert out.ok is True
+    assert out.title_ru == "Тестовый заголовок на русском"
 

@@ -23,7 +23,7 @@ def format_news_alert(
     cat = categories.get(item.category)
     cat_badge = f"{cat.emoji} <b>{html.escape(cat.title)}</b>" if cat else f"📰 <b>{html.escape(item.category)}</b>"
     source = html.escape(item.source_name)
-    title = html.escape(item.title)
+    title = html.escape(item.title_ru or item.title)
     url = html.escape(item.url, quote=True)
     pub_str = _format_dt(item.published_at, tz_name)
 
@@ -61,14 +61,14 @@ def format_latest_list(
     for idx, item in enumerate(items, start=1):
         cat = categories.get(item.category)
         emoji = cat.emoji if cat else "📰"
-        title = html.escape(item.title)
+        title = html.escape(item.title_ru or item.title)
         source = html.escape(item.source_name)
         url = html.escape(item.url, quote=True)
         pub_str = _format_dt(item.published_at, tz_name)
 
         summary = item.summary_ru.strip()
         if summary:
-            summary_preview = summary[:320] + ("..." if len(summary) > 320 else "")
+            summary_preview = summary[:700] + ("..." if len(summary) > 700 else "")
             block = (
                 f"{idx}. {emoji} <b><a href=\"{url}\">{title}</a></b>\n"
                 f"<i>{source} • {pub_str}</i>\n"
@@ -103,7 +103,7 @@ def format_digest(
         lines = [f"\n{cat_meta.emoji} <b>{html.escape(cat_meta.title)}</b>"]
         for item in cat_items:
             url = html.escape(item.url, quote=True)
-            title = html.escape(item.title)
+            title = html.escape(item.title_ru or item.title)
             source = html.escape(item.source_name)
             pub_str = _format_dt(item.published_at, tz_name)
             first_line = ""

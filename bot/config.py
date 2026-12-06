@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     llm_provider: str = Field("openrouter", alias="LLM_PROVIDER")
     llm_api_key: str = Field("", alias="LLM_API_KEY")
-    llm_model: str = Field("z-ai/glm-5.3-flash", alias="LLM_MODEL")
+    llm_model: str = Field("qwen/qwen3.7-flash", alias="LLM_MODEL")
     llm_base_url: str = Field("https://openrouter.ai/api/v1", alias="LLM_BASE_URL")
 
     poll_interval_minutes: int = Field(15, alias="POLL_INTERVAL_MINUTES")
