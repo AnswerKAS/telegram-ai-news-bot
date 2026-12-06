@@ -1,0 +1,223 @@
+categories:
+  frontier:
+    title: "Frontier Labs"
+    emoji: "🏛"
+    description: "Anthropic, OpenAI, Google Gemini & DeepMind"
+  harnesses:
+    title: "Харнесы и Агенты"
+    emoji: "🛠"
+    description: "OpenCode, Hermes Agent, Claude Code, Codex CLI, Cline, Roo Code, Aider"
+  opensource:
+    title: "Open-Source модели"
+    emoji: "🔓"
+    description: "DeepSeek, GLM (Z.ai), Qwen, Kimi, MiniMax и релизы открытых моделей"
+
+sources:
+  # ============================================================
+  # FRONTIER LABS: Anthropic, OpenAI, Google / Gemini
+  # ============================================================
+  - id: anthropic_news_rss
+    name: "Anthropic News"
+    category: frontier
+    type: rss
+    url: "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml"
+    max_items: 10
+
+  - id: anthropic_engineering_rss
+    name: "Anthropic Engineering"
+    category: frontier
+    type: rss
+    url: "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml"
+    max_items: 8
+
+  - id: anthropic_news_html
+    name: "Anthropic News"
+    category: frontier
+    type: html
+    parser: anthropic_news
+    url: "https://www.anthropic.com/news"
+    max_items: 10
+
+  - id: openai_news
+    name: "OpenAI News"
+    category: frontier
+    type: rss
+    url: "https://openai.com/news/rss.xml"
+    max_items: 12
+
+  - id: google_gemini_blog
+    name: "Google Gemini Blog"
+    category: frontier
+    type: rss
+    url: "https://blog.google/products/gemini/rss/"
+    max_items: 10
+
+  - id: google_deepmind
+    name: "Google DeepMind"
+    category: frontier
+    type: rss
+    url: "https://deepmind.google/blog/rss.xml"
+    max_items: 10
+
+  - id: google_dev_gemini
+    name: "Google Developers (Gemini)"
+    category: frontier
+    type: rss
+    url: "https://developers.googleblog.com/feeds/posts/default?alt=rss"
+    max_items: 12
+    include_keywords:
+      - gemini
+      - gemma
+      - deepmind
+      - ai studio
+      - vertex ai
+      - jules
+      - antigravity
+      - agent
+      - llm
+
+  # ============================================================
+  # HARNESSES & AI CODING AGENTS
+  # ============================================================
+  - id: opencode_releases
+    name: "OpenCode"
+    category: harnesses
+    type: github_releases
+    repo: "anomalyco/opencode"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: true
+
+  - id: hermes_agent_releases
+    name: "Hermes Agent"
+    category: harnesses
+    type: github_releases
+    repo: "NousResearch/hermes-agent"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: false
+
+  - id: claude_code_releases
+    name: "Claude Code"
+    category: harnesses
+    type: github_releases
+    repo: "anthropics/claude-code"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: true
+
+  - id: openai_codex_releases
+    name: "OpenAI Codex CLI"
+    category: harnesses
+    type: github_releases
+    repo: "openai/codex"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: true
+
+  - id: gemini_cli_releases
+    name: "Gemini CLI"
+    category: harnesses
+    type: github_releases
+    repo: "google-gemini/gemini-cli"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: true
+
+  - id: cline_releases
+    name: "Cline"
+    category: harnesses
+    type: github_releases
+    repo: "cline/cline"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: true
+
+  - id: roo_code_releases
+    name: "Roo Code"
+    category: harnesses
+    type: github_releases
+    repo: "RooCodeInc/Roo-Code"
+    max_items: 6
+    skip_prereleases: true
+    significant_only: true
+
+  - id: aider_releases
+    name: "Aider"
+    category: harnesses
+    type: github_releases
+    repo: "Aider-AI/aider"
+    max_items: 5
+    skip_prereleases: true
+    significant_only: false
+
+  # ============================================================
+  # OPEN-SOURCE MODELS (GLM, DeepSeek, Qwen, Kimi, MiniMax, etc.)
+  # ============================================================
+  - id: deepseek_hf
+    name: "DeepSeek (Hugging Face)"
+    category: opensource
+    type: huggingface_org
+    org: "deepseek-ai"
+    max_items: 8
+
+  - id: deepseek_news_html
+    name: "DeepSeek News"
+    category: opensource
+    type: html
+    parser: deepseek_news
+    url: "https://api-docs.deepseek.com/"
+    max_items: 8
+
+  - id: glm_zai_hf
+    name: "GLM / Z.ai (Hugging Face)"
+    category: opensource
+    type: huggingface_org
+    org: "zai-org"
+    max_items: 8
+
+  - id: qwen_hf
+    name: "Qwen (Hugging Face)"
+    category: opensource
+    type: huggingface_org
+    org: "Qwen"
+    max_items: 8
+    include_keywords:
+      - qwen
+
+  - id: moonshot_hf
+    name: "Kimi / Moonshot (Hugging Face)"
+    category: opensource
+    type: huggingface_org
+    org: "moonshotai"
+    max_items: 6
+
+  - id: minimax_hf
+    name: "MiniMax (Hugging Face)"
+    category: opensource
+    type: huggingface_org
+    org: "MiniMaxAI"
+    max_items: 6
+
+  - id: hf_blog_opensource
+    name: "Hugging Face Blog"
+    category: opensource
+    type: rss
+    url: "https://huggingface.co/blog/feed.xml"
+    max_items: 10
+    include_keywords:
+      - deepseek
+      - glm
+      - qwen
+      - kimi
+      - minimax
+      - llama
+      - mistral
+      - hermes
+      - opencode
+      - opencoder
+      - coding
+      - agent
+      - reasoning
+      - open-source
+      - open weight

@@ -1,54 +1,34 @@
-# Telegram AI News Bot
+# AI News Telegram Bot
 
-Бот для Telegram-канала: забирает RSS из источников про AI и технологии, пересказывает новости через OpenRouter (GLM 5.2) и постит в канал. Запускается по расписанию через GitHub Actions — без сервера и базы данных.
+Telegram-бот, который автоматически отслеживает новости и релизы AI-индустрии, делает короткую техническую выжимку на русском языке через LLM и отправляет обновления в личку и/или привязанные каналы и группы.
 
-## Как это работает
+## Рубрики
 
-1. `main.py` читает источники из `config/sources.yaml` и темы из `config/topics.yaml`.
-2. `bot/fetcher.py` парсит RSS-ленты (`feedparser`), убирает дубликаты, фильтрует по свежести.
-3. `bot/summarizer.py` отправляет каждую новость в OpenRouter: заголовок переводится на русский, генерируется краткое резюме.
-4. `bot/poster.py` отправляет готовое HTML-сообщение в Telegram через Bot API.
-5. Отправленные URL сохраняются в `data/sent_articles.json` — чтобы не постить одно и то же дважды.
+- **🏛 Frontier Labs**: Anthropic (News + Engineering + HTML-парсер), OpenAI News, Google AI Blog, Google DeepMind, Google Developers (фильтр по Gemini/AI).
+- **🛠 Харнесы и Агенты**: GitHub Releases для OpenCode (`anomalyco/opencode`), Hermes Agent (`NousResearch/hermes-agent`), Claude Code, OpenAI Codex CLI, Gemini CLI, Cline, Roo Code, Aider (с отсечением pre-release и мелкого патч-шума).
+- **🔓 Open-Source модели**: Hugging Face (DeepSeek, GLM / Z.ai, Qwen, Kimi / Moonshot, MiniMax — без дублей GGUF/AWQ/FP8 квантизаций), DeepSeek News (`api-docs.deepseek.com/news/`) и Hugging Face Blog.
 
-## Топики
+## Команды Telegram
 
-Темы и количество новостей по каждой настраиваются в `config/topics.yaml`:
+- `/start` — подписка на все рубрики и главное меню
+- `/latest` — свежие новости с выбором категории
+- `/digest [часы]` — сгруппированный дайджест (по умолчанию 24 ч.)
+- `/settings` — включить/выключить нужные рубрики или поставить авто-рассылку на паузу
+- `/sources` — статус опроса всех источников
+- `/check` — принудительная проверка всех источников (для админа)
+- `/bind @channel` или `/bind -100...` — привязать Telegram-канал/группу (бот должен быть админом)
+- `/unbind <chat_id>` — отвязать канал/группу
+- `/channels` — список подключённых чатов и каналов
 
-```yaml
-topics:
-  - name: "LLM и нейросети"
-    count: 2                    # сколько новостей за запуск
-    keywords:
-      - "LLM"
-      - "GPT"
-      - "нейросет"
-      - "DeepSeek"
-```
-
-- `keywords` — поиск подстроки в заголовке/описании/источнике, без учёта регистра. Пустой список `keywords` — тема ловит все новости.
-- Каждая новость публикуется один раз, для первой подошедшей темы.
-- Общий лимит за запуск — `MAX_ARTICLES_PER_RUN` в `main.py`.
-
-## Настройка
+## Быстрый запуск через Docker Compose
 
 ```bash
-pip install -r requirements.txt
-cp .env.example .env   # заполните секреты
-python main.py
+cp .env.example .env
+# Заполните TELEGRAM_BOT_TOKEN, LLM_PROVIDER, LLM_API_KEY, LLM_MODEL
+docker compose up -d --build
+docker compose logs -f
 ```
 
-### Переменные окружения
+## Настройка источников
 
-| Переменная | Описание |
-|---|---|
-| `TELEGRAM_BOT_TOKEN` | Токен бота от [@BotFather](https://t.me/BotFather) |
-| `TELEGRAM_CHANNEL_ID` | ID канала: `@username` или `-100xxxxxxxxxx` |
-| `OPENROUTER_API_KEY` | Ключ [OpenRouter](https://openrouter.ai/) |
-
-Модель задаётся в `bot/summarizer.py` (по умолчанию `z-ai/glm-5.2`).
-
-## GitHub Actions
-
-Workflow `.github/workflows/news_bot.yml` запускает бота ежедневно в 03:00 UTC (10:00 Новосибирск). Добавьте секреты репозитория `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `OPENROUTER_API_KEY`. Ручной запуск — вкладка Actions → **Run workflow**.
-
-⚠️ `python main.py` публикует в реальный канал и тратит деньги на API. Не запускайте его «просто потестить».
+Все источники описаны в `sources.yaml` (подмонтирован в контейнер). После правок достаточно выполнить `docker compose restart`.
