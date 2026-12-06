@@ -28,7 +28,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run pytest
-        run: pytest -v
+        run: python -m pytest -v
 
   deploy:
     name: Deploy to VPS via SSH
